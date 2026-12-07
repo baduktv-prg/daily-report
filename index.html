@@ -1388,6 +1388,7 @@ function renderSummary(){
         return '<div style="margin-bottom:4px;padding-left:8px;border-left:2px solid var(--border);font-size:13px;color:var(--text);line-height:1.6">'+escapeHtml(a)+'</div>';
       }).join(''):'';
       const block='<div style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:'+color+';margin-bottom:3px">'+escapeHtml(pname)+'</div>'+(meta?'<div style="font-size:12px;color:'+color+';opacity:0.8;margin-bottom:6px;padding:3px 6px;background:var(--bg3);border-radius:2px">'+escapeHtml(meta)+'</div>':'')+analysisHtml+'</div>';
+      if(!analysisHtml) return;   // 분석문이 없는 프로그램은 표시하지 않음
       if(isLive) liveHtml+=block;
       else if(analysisHtml) rerunHtml+=block;
     });
