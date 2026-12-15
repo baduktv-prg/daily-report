@@ -1285,7 +1285,7 @@ function renderLiveMinute(){
       '<div style="font-size:12px;color:oklch(62% 0.015 255);margin:-6px 0 10px">'+
         liveMinFmt(s)+' ~ '+liveMinFmt(e)+
         (progRating!=null?' · 프로그램 '+progRating.toFixed(3)+'%':'')+
-        ' · 분단위 평균 '+avg.toFixed(3)+'% · 최고 '+maxV.toFixed(3)+'% ('+maxAt+')'+
+        ' · 최고 '+maxV.toFixed(3)+'% ('+maxAt+')'+
       '</div>'+
       '<div style="position:relative;height:280px"><canvas></canvas></div>';
     wrap.appendChild(card);
