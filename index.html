@@ -511,6 +511,7 @@ footer{text-align:center;padding:20px;color:var(--muted);font-family:'Noto Sans 
         <canvas id="yoyC" height="80"></canvas>
       </div>
     </div>
+    <div id="liveMinWrap"></div>
   </div>
 
   <div id="tabPanelRanking" style="display:none">
@@ -1206,6 +1207,114 @@ function initCharts(){
   document.getElementById('yoyC').parentElement.style.height='300px';
 }
 
+// ── 생중계 분단위 시청률 그래프 (전년 동기 대비 추이 카드 아래) ──
+// 분단위 파일은 방송 종료 분(예: 16:21)까지를 포함할지 여부가 확인되지 않아 스위치로 둠.
+// 프로그램 시청률과 그래프 헤더의 '분단위 평균'을 비교해서 더 가까운 쪽으로 맞추세요.
+const LIVE_MIN_END_INCLUSIVE=false;
+let liveMinCharts=[];
+function liveMinToMin(t){
+  if(!t)return null;
+  const p=String(t).split(':');
+  const h=parseInt(p[0]),m=parseInt(p[1]);
+  return (isNaN(h)||isNaN(m))?null:h*60+m;
+}
+function liveMinFmt(m){
+  return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+}
+function renderLiveMinute(){
+  const wrap=document.getElementById('liveMinWrap');
+  if(!wrap)return;
+  liveMinCharts.forEach(function(c){c.destroy();});
+  liveMinCharts=[];
+  wrap.innerHTML='';
+
+  const day=(D.days[curDate]||{});
+  const mr=day.minute_rating;
+  if(!mr||!mr.values||!mr.values.length)return;
+  const base=liveMinToMin(mr.from);
+  if(base==null)return;
+  const progs=((day.programs||{})['바둑TV'])||[];
+
+  // 같은 프로그램명·같은 방송구분으로 이어진 방영분(1·2부)을 한 묶음으로 (시트 '통합' 표시 또는 대국자 동일+간격 20분 미만)
+  const norm=function(x){return String(x.program||'').replace(/<생>/g,'').replace(/<재>/g,'').trim();};
+  const groups=[];
+  progs.forEach(function(p){
+    if(!p.program)return;
+    const g=groups[groups.length-1];
+    if(g){
+      const q=g[g.length-1];
+      const gap=Math.abs(liveMinToMin(p.start)-liveMinToMin(q.end));
+      if(norm(q)===norm(p)&&(q.broadcast_type||'')===(p.broadcast_type||'')&&(p.merge_prev||((q.players||'')===(p.players||'')&&gap<20))){
+        g.push(p);return;
+      }
+    }
+    groups.push([p]);
+  });
+
+  groups.filter(function(g){return g[0].broadcast_type==='생방';}).forEach(function(g){
+    const s=liveMinToMin(g[0].start);                 // 1부 시작
+    const e=liveMinToMin(g[g.length-1].end);          // 마지막 부 종료
+    if(s==null||e==null||e<s)return;
+    const lastMin=LIVE_MIN_END_INCLUSIVE?e:e-1;
+    const labels=[],vals=[];
+    for(let m=s;m<=lastMin;m++){
+      const i=m-base;
+      const v=(i>=0&&i<mr.values.length)?mr.values[i]:null;
+      labels.push(liveMinFmt(m));
+      vals.push(v==null?null:v/1000);
+    }
+    const nums=vals.filter(function(v){return v!=null;});
+    if(!nums.length)return;
+    const avg=nums.reduce(function(a,b){return a+b;},0)/nums.length;
+    const maxV=Math.max.apply(null,nums);
+    const maxAt=labels[vals.indexOf(maxV)];
+    // 프로그램 파일 기준 시청률(방송시간 가중평균) — 분단위 평균과 비교용
+    let dur=0,sum=0;
+    g.forEach(function(p){
+      const d=liveMinToMin(p.end)-liveMinToMin(p.start);
+      if(d>0&&p.rating!=null&&!isNaN(p.rating)){dur+=d;sum+=p.rating*d;}
+    });
+    const progRating=dur>0?(sum/dur):null;
+
+    const card=document.createElement('div');
+    card.className='card';
+    card.style.cssText='margin-top:20px;margin-bottom:20px';
+    const title=norm(g[0])+(g.length>1?' (1·2부 통합)':'');
+    card.innerHTML=
+      '<div class="card-title"><div class="dot a"></div>생중계 분단위 시청률 — '+escapeHtml(title)+'</div>'+
+      '<div style="font-size:12px;color:oklch(62% 0.015 255);margin:-6px 0 10px">'+
+        liveMinFmt(s)+' ~ '+liveMinFmt(e)+
+        (progRating!=null?' · 프로그램 '+progRating.toFixed(3)+'%':'')+
+        ' · 분단위 평균 '+avg.toFixed(3)+'% · 최고 '+maxV.toFixed(3)+'% ('+maxAt+')'+
+      '</div>'+
+      '<div style="position:relative;height:280px"><canvas></canvas></div>';
+    wrap.appendChild(card);
+
+    const tick={color:'oklch(62% 0.015 255)',font:{family:'Noto Sans KR',size:9}};
+    const ch=new Chart(card.querySelector('canvas'),{
+      type:'line',
+      data:{labels:labels,datasets:[{
+        label:'바둑TV',data:vals,
+        borderColor:'oklch(72% 0.11 235)',backgroundColor:'oklch(72% 0.11 235 / 0.12)',
+        fill:true,stepped:'before',borderWidth:2,pointRadius:0,pointHoverRadius:4,spanGaps:false
+      }]},
+      options:{
+        responsive:true,maintainAspectRatio:false,animation:{duration:300},
+        interaction:{mode:'index',intersect:false},
+        plugins:{legend:{display:false},tooltip:{callbacks:{
+          title:function(items){return items.length?items[0].label:'';},
+          label:function(c){return c.parsed.y==null?'-':c.parsed.y.toFixed(3)+'%';}
+        }}},
+        scales:{
+          x:{ticks:Object.assign({autoSkip:true,maxTicksLimit:14,maxRotation:0},tick),grid:{color:'oklch(32% 0.018 255 / 0.5)'}},
+          y:{beginAtZero:true,ticks:Object.assign({callback:function(v){return v.toFixed(2)+'%';}},tick),grid:{color:'oklch(32% 0.018 255 / 0.5)'}}
+        }
+      }
+    });
+    liveMinCharts.push(ch);
+  });
+}
+
 function updCharts(){
   if(!tC||!rC||!yoyC||!curDate)return;
   const allDates=D.dates;
@@ -1276,6 +1385,7 @@ function updCharts(){
   yoyC.data.datasets[0].data=yoyThisYear;
   yoyC.data.datasets[1].data=yoyLastYear;
   yoyC.update('none');
+  renderLiveMinute();
 }
 
 // ── 총평 + 프로그램 분석 표시 ──
